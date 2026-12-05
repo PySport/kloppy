@@ -284,7 +284,9 @@ def _parse_pass(
 
 def _parse_shot(raw_event: dict, previous_event: dict = None) -> dict:
     outcome_id = raw_event["type"]
-    if outcome_id in GOAL_EVENTS:
+    if outcome_id == DF_EVENT_TYPE_SHOT_OWN_GOAL:
+        result = ShotResult.OWN_GOAL
+    elif outcome_id in GOAL_EVENTS:
         result = ShotResult.GOAL
     elif outcome_id in (
         DF_EVENT_TYPE_SHOT_OFF_TARGET,

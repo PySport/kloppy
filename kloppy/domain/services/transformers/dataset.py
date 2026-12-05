@@ -320,8 +320,13 @@ class DatasetTransformer:
         elif self._needs_pitch_dimensions_change:
             event = self.__change_event_dimensions(event)
 
-        # Flip event based on orientation
-        if self._needs_orientation_change:
+        # Flip event based on orientation. Events without coordinates have
+        # nothing to flip and may not have a team to get the direction from.
+        if self._needs_orientation_change and any(
+            getattr(event, field.name)
+            for field in fields(event)
+            if field.name.endswith("coordinates")
+        ):
             if self.__needs_flip(
                 period=event.period,
                 ball_owning_team=event.ball_owning_team,

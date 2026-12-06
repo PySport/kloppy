@@ -96,7 +96,7 @@ class TestDatafactory:
     def test_own_goal(self, event_data: str):
         dataset = datafactory.load(event_data=event_data)
 
-        own_goal = next(e for e in dataset.events if e.raw_event["type"] == 10)
+        own_goal = dataset.get_event_by_id("22094688")
         assert own_goal.result == ShotResult.OWN_GOAL
         assert own_goal.team.ground == Ground.AWAY
 

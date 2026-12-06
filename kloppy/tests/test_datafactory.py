@@ -10,6 +10,7 @@ from kloppy.domain import (
     Point,
     Provider,
     SetPieceType,
+    ShotResult,
 )
 
 
@@ -91,3 +92,14 @@ class TestDatafactory:
 
         assert dataset.events[0].coordinates.x == pytest.approx(0.505, 0.001)
         assert dataset.events[0].coordinates.y == pytest.approx(0.505, 0.001)
+
+    def test_own_goal(self, event_data: str):
+        dataset = datafactory.load(event_data=event_data)
+
+        own_goal = dataset.get_event_by_id("22094688")
+        assert own_goal.result == ShotResult.OWN_GOAL
+        assert own_goal.team.ground == Ground.AWAY
+
+        # the own goal counts for the home team, matching the final score of 4-2
+        score = dataset.add_state("score").events[-1].state["score"]
+        assert (score.home, score.away) == (4, 2)

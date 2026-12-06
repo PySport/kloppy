@@ -27,6 +27,7 @@ from kloppy.domain import (
     SetPieceQualifier,
     SetPieceType,
     ShotResult,
+    TakeOnResult,
     Time,
 )
 
@@ -132,6 +133,53 @@ class TestWyscoutV2:
             sliding_tackle_duel_event.get_qualifier_values(DuelQualifier)[2]
             == DuelType.SLIDING_TACKLE
         )
+
+    def test_take_on_event(self, dataset: EventDataset):
+        # ground attacking duel with tags 504 (take on right), 703 and 1801
+        take_on_event = dataset.get_event_by_id("190078450")
+        assert take_on_event.event_type == EventType.TAKE_ON
+        assert take_on_event.result == TakeOnResult.COMPLETE
+        # ground attacking duel with tags 503 (take on left), 701 and 1802
+        failed_take_on_event = dataset.get_event_by_id("190078503")
+        assert failed_take_on_event.event_type == EventType.TAKE_ON
+        assert failed_take_on_event.result == TakeOnResult.INCOMPLETE
+        # the paired ground defending duel carries the same take on tags,
+        # but stays a duel
+        defending_duel_event = dataset.get_event_by_id("190079167")
+        assert defending_duel_event.event_type == EventType.DUEL
+        assert (
+            defending_duel_event.get_qualifier_value(DuelQualifier)
+            == DuelType.GROUND
+        )
+        # an interception-tagged take on is handled as an interception
+        assert dataset.get_event_by_id("190079971").event_type == (
+            EventType.INTERCEPTION
+        )
+        # ground attacking duels without a take on tag stay duels
+        assert dataset.get_event_by_id("190079599").event_type == (
+            EventType.DUEL
+        )
+        assert len(dataset.find_all("take_on")) == 32
+
+    @pytest.mark.parametrize(
+        "tags, expected",
+        [
+            ([503, 703], TakeOnResult.COMPLETE),
+            ([504, 701], TakeOnResult.INCOMPLETE),
+            ([503, 701, 1801], TakeOnResult.COMPLETE),
+            ([504, 703, 1802], TakeOnResult.INCOMPLETE),
+            ([503], None),
+        ],
+    )
+    def test_take_on_result(self, tags, expected):
+        # 1801/1802 (accurate/not accurate) decide the result; 703/701
+        # (won/lost) are only used when neither is present
+        from kloppy.infra.serializers.event.wyscout.deserializer_v2 import (
+            _parse_take_on,
+        )
+
+        raw_event = {"subEventId": 11, "tags": [{"id": t} for t in tags]}
+        assert _parse_take_on(raw_event)["result"] == expected
 
     def test_goalkeeper_event(self, dataset: EventDataset):
         goalkeeper_event = dataset.get_event_by_id("190079010")

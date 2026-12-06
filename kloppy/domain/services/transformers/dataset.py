@@ -95,9 +95,16 @@ class DatasetTransformer:
     def _needs_pitch_dimensions_change(self):
         return self._from_pitch_dimensions != self._to_pitch_dimensions
 
-    @property
-    def _needs_orientation_change(self):
-        return self._from_orientation != self._to_orientation
+    def _needs_orientation_change(self, event: Optional[Event] = None) -> bool:
+        if self._from_orientation == self._to_orientation:
+            return False
+        # Events without coordinates have nothing to flip and may not have a
+        # team to get the attacking direction from.
+        return event is None or any(
+            getattr(event, field.name)
+            for field in fields(event)
+            if field.name.endswith("coordinates")
+        )
 
     def change_point_dimensions(
         self, point: Union[Point, Point3D, None]
@@ -187,7 +194,7 @@ class DatasetTransformer:
             frame = self.__change_frame_dimensions(frame)
 
         # Flip frame based on orientation
-        if self._needs_orientation_change:
+        if self._needs_orientation_change():
             if self.__needs_flip(
                 period=frame.period,
                 ball_owning_team=frame.ball_owning_team,
@@ -320,13 +327,8 @@ class DatasetTransformer:
         elif self._needs_pitch_dimensions_change:
             event = self.__change_event_dimensions(event)
 
-        # Flip event based on orientation. Events without coordinates have
-        # nothing to flip and may not have a team to get the direction from.
-        if self._needs_orientation_change and any(
-            getattr(event, field.name)
-            for field in fields(event)
-            if field.name.endswith("coordinates")
-        ):
+        # Flip event based on orientation
+        if self._needs_orientation_change(event):
             if self.__needs_flip(
                 period=event.period,
                 ball_owning_team=event.ball_owning_team,

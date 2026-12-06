@@ -291,7 +291,8 @@ event_types:
         status: parsed
         implementation: event type 3/'Take on'
       wyscout_v2:
-        status: not implemented
+        status: parsed
+        implementation: ground attacking duel (subevent 11) with tag 503/'Take on left' or 504/'Take on right' and without tag 1401/'Interception'; result from 1801/1802 (accurate/not accurate), else 703/701 (won/lost)
       wyscout_v3:
         status: primary event type 'duel' and secondary event type contains 'dribble'
         implementation: null
@@ -465,7 +466,7 @@ event_types:
         implementation: event type 7/'Tackle' or 44/'Aerial' or 67/'Fifty-fifty'
       wyscout_v2:
         status: parsed
-        implementation: event type 1/'Duel'
+        implementation: event type 1/'Duel', except ground attacking duels parsed as a TakeOnEvent
       wyscout_v3:
         status: parsed
         implementation: primary event type 'duel' and secondary event type not 'dribble'

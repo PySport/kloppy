@@ -96,6 +96,74 @@ class TestEvent:
 
         assert minutes_played(dataset) == before
 
+    def test_transform_filtered_events_preserves_context(
+        self, dataset: EventDataset
+    ):
+        pass_id = "34208ade-2af4-45c3-970e-655937cad938"
+        receipt_id = "61da36dc-d862-416c-8ee3-1a0cd24dc086"
+        original_coordinates = [event.coordinates for event in dataset]
+        original_coordinate_system = dataset.metadata.coordinate_system
+        passes = dataset.filter("pass")
+
+        transformed = passes.transform(to_coordinate_system="opta")
+        expected = dataset.transform(to_coordinate_system="opta")
+        transformed_pass = transformed.get_event_by_id(pass_id)
+        receipt = transformed_pass.next()
+
+        assert isinstance(transformed, FilteredDataset)
+        assert [event.event_id for event in transformed] == [
+            event.event_id for event in passes
+        ]
+        assert [event.coordinates for event in transformed] == [
+            event.coordinates for event in expected.filter("pass")
+        ]
+        assert transformed.get_event_by_id(receipt_id) is None
+        assert receipt.event_id == receipt_id
+        assert (
+            receipt.coordinates
+            == expected.get_event_by_id(receipt_id).coordinates
+        )
+        assert (
+            receipt.coordinates
+            != dataset.get_event_by_id(receipt_id).coordinates
+        )
+        assert receipt.prev() is transformed_pass
+        assert receipt.dataset is transformed_pass.dataset
+        assert (
+            receipt.dataset.metadata.coordinate_system
+            == expected.metadata.coordinate_system
+        )
+        related_events = transformed_pass.get_related_events()
+        assert len(related_events) == 1
+        assert related_events[0] is receipt
+
+        source_pass = dataset.get_event_by_id(pass_id)
+        source_receipt = dataset.get_event_by_id(receipt_id)
+        assert source_pass.next() is source_receipt
+        assert source_pass.get_related_events()[0] is source_receipt
+        assert all(event.dataset is dataset for event in dataset)
+        assert [event.coordinates for event in dataset] == original_coordinates
+        assert dataset.metadata.coordinate_system is original_coordinate_system
+
+    def test_export_transformed_filtered_events_can_access_related_events(
+        self, dataset: EventDataset
+    ):
+        passes = dataset.filter("pass").transform(to_coordinate_system="opta")
+
+        df = passes.to_df(
+            "event_id",
+            related_count=lambda event: len(event.get_related_events()),
+            engine="pandas",
+        )
+
+        assert df["event_id"].tolist() == [event.event_id for event in passes]
+        assert (
+            df.set_index("event_id").loc[
+                "34208ade-2af4-45c3-970e-655937cad938", "related_count"
+            ]
+            == 1
+        )
+
     def test_map(self, dataset: EventDataset):
         """
         Test the `map` method on a Dataset to allow chaining (filter and map)

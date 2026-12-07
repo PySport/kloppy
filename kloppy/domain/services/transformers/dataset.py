@@ -462,24 +462,44 @@ class DatasetTransformer:
                 orientation=to_orientation,
             )
 
-        # Copy records so the new dataset can rebuild their navigation references,
+        source = (
+            dataset._source_dataset
+            if dataset._source_dataset is not None
+            else dataset
+        )
+        # Copy the complete context so navigation includes excluded records,
         # including records whose coordinates do not change.
         if isinstance(dataset, TrackingDataset):
-            frames = [
+            records = [
                 transformer.transform_frame(replace(record))
-                for record in dataset.records
+                for record in source.records
             ]
-
-            return replace(dataset, metadata=metadata, records=frames)
         elif isinstance(dataset, EventDataset):
-            events = [
+            records = [
                 transformer.transform_event(replace(event))
-                for event in dataset.records
+                for event in source.records
             ]
-
-            return replace(dataset, metadata=metadata, records=events)
         else:
             raise KloppyError("Unknown Dataset type")
+
+        # Retain the filtered class when binding the complete context: its
+        # metadata already contains the match's player and formation timelines.
+        transformed = replace(dataset, metadata=metadata, records=records)
+        if dataset._source_dataset is None:
+            return transformed
+
+        # Preserve the selection itself. Re-running a coordinate-dependent
+        # filter after transforming could change which records it selects.
+        transformed_records = {
+            id(original): record
+            for original, record in zip(source.records, records)
+        }
+        filtered = replace(
+            transformed,
+            records=[transformed_records[id(record)] for record in dataset],
+        )
+        filtered._source_dataset = transformed
+        return filtered
 
 
 class DatasetTransformerBuilder:

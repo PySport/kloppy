@@ -1705,6 +1705,10 @@ class Dataset(ABC, Generic[T]):
 
     records: list[T]
     metadata: Metadata
+    # Filtered views retain their complete context, including when empty.
+    _source_dataset: Optional["Dataset[T]"] = field(
+        default=None, init=False, repr=False, compare=False
+    )
 
     def __iter__(self):
         return iter(self.records)
@@ -1763,6 +1767,10 @@ class Dataset(ABC, Generic[T]):
         """
         Filter all records used `filter_`
 
+        The result retains the complete dataset for record navigation.
+        Transforming it also transforms excluded records, while preserving
+        the selected records and their order.
+
         Args:
             filter_: The filter to be used to filter the records. It can be a
                 callable that takes a record and returns a boolean, or a string
@@ -1806,7 +1814,11 @@ class Dataset(ABC, Generic[T]):
 
         # 5. Instantiate and return the new class
         # This runs __init__ and __post_init__ of the new class naturally
-        return target_class(**init_kwargs)
+        filtered = target_class(**init_kwargs)
+        filtered._source_dataset = (
+            self._source_dataset if self._source_dataset is not None else self
+        )
+        return filtered
 
     def map(self, mapper):
         return replace(

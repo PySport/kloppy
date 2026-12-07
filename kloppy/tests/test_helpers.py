@@ -10,6 +10,8 @@ from kloppy.domain import (
     AttackingDirection,
     DatasetFlag,
     Dimension,
+    EventDataset,
+    GenericEvent,
     Ground,
     Metadata,
     MetricaCoordinateSystem,
@@ -24,6 +26,7 @@ from kloppy.domain import (
     Team,
     TrackingDataset,
 )
+from kloppy.domain.services.event_factory import create_event
 from kloppy.domain.services.frame_factory import create_frame
 
 
@@ -102,6 +105,33 @@ class TestHelpers:
             ],
         )
         return tracking_data
+
+    def _get_event_dataset(self):
+        tracking_data = self._get_tracking_dataset()
+        tracking_data.metadata.orientation = Orientation.STATIC_HOME_AWAY
+        return EventDataset(
+            metadata=tracking_data.metadata,
+            records=[
+                create_event(
+                    GenericEvent,
+                    event_id=str(frame.frame_id),
+                    period=frame.period,
+                    timestamp=frame.timestamp,
+                    team=frame.ball_owning_team,
+                    ball_owning_team=frame.ball_owning_team,
+                    ball_state=frame.ball_state,
+                    player=None,
+                    coordinates=Point(
+                        frame.ball_coordinates.x, frame.ball_coordinates.y
+                    ),
+                    raw_event={},
+                    result=None,
+                    qualifiers=[],
+                    related_event_ids=["2"] if frame.frame_id == 1 else [],
+                )
+                for frame in tracking_data
+            ],
+        )
 
     def test_transform(self):
         tracking_data = self._get_tracking_dataset()
@@ -254,6 +284,168 @@ class TestHelpers:
         for frame1, frame2 in zip(original.frames, transform5.frames):
             assert frame1.ball_coordinates == frame2.ball_coordinates
             assert frame1.attacking_direction == frame2.attacking_direction
+
+    def test_transform_preserves_tracking_navigation(self):
+        source = self._get_tracking_dataset()
+        source.metadata.orientation = Orientation.STATIC_HOME_AWAY
+        original_coordinates = [frame.ball_coordinates for frame in source]
+
+        # The home record stays in place; only the away record is flipped.
+        transformed = source.transform(to_orientation="BALL_OWNING_TEAM")
+        first, second = transformed
+        assert first is not source[0]
+        assert first.ball_coordinates == original_coordinates[0]
+        assert second.ball_coordinates == Point3D(x=100, y=-50, z=1)
+        assert first.next() is second
+        assert second.prev() is first
+        assert first.prev() is None
+        assert second.next() is None
+        assert all(frame.dataset is transformed for frame in transformed)
+
+        assert source[0].next() is source[1]
+        assert source[1].prev() is source[0]
+        assert all(frame.dataset is source for frame in source)
+        assert [
+            frame.ball_coordinates for frame in source
+        ] == original_coordinates
+        assert source.metadata.orientation == Orientation.STATIC_HOME_AWAY
+
+    def test_transform_preserves_event_navigation(self):
+        source = self._get_event_dataset()
+        original_coordinates = [event.coordinates for event in source]
+
+        transformed = source.transform(to_orientation="BALL_OWNING_TEAM")
+        first, second = transformed
+
+        assert first is not source[0]
+        assert first.coordinates == original_coordinates[0]
+        assert second.coordinates == Point(x=100, y=-50)
+        assert first.next() is second
+        assert second.prev() is first
+        assert first.prev() is None
+        assert second.next() is None
+        assert first.get_related_events()[0] is second
+        assert all(event.dataset is transformed for event in transformed)
+
+        assert source[0].next() is source[1]
+        assert source[1].prev() is source[0]
+        assert source[0].get_related_events()[0] is source[1]
+        assert all(event.dataset is source for event in source)
+        assert [event.coordinates for event in source] == original_coordinates
+        assert source.metadata.orientation == Orientation.STATIC_HOME_AWAY
+
+    def test_transform_without_arguments_returns_source(self):
+        source = self._get_tracking_dataset()
+
+        assert source.transform() is source
+
+    def test_transform_filtered_tracking_preserves_excluded_frame(self):
+        source = self._get_tracking_dataset()
+        source.metadata.orientation = Orientation.STATIC_HOME_AWAY
+        filtered = source.filter(lambda frame: frame.frame_id == 1)
+
+        transformed = filtered.transform(to_orientation="BALL_OWNING_TEAM")
+        first = transformed[0]
+        excluded = first.next()
+
+        assert [frame.frame_id for frame in transformed] == [1]
+        assert excluded.frame_id == 2
+        assert excluded.ball_coordinates == Point3D(x=100, y=-50, z=1)
+        assert excluded.prev() is first
+        assert excluded.dataset is first.dataset
+        assert (
+            excluded.dataset.metadata.orientation
+            == Orientation.BALL_OWNING_TEAM
+        )
+        assert next(iter(excluded.players_data.values())).coordinates == Point(
+            x=85, y=-35
+        )
+        assert source[0].next() is source[1]
+        assert source[1].ball_coordinates == Point3D(x=0, y=50, z=1)
+        assert source.metadata.orientation == Orientation.STATIC_HOME_AWAY
+
+    def test_transform_chained_filters_preserves_selected_events(self):
+        source = self._get_event_dataset()
+        filtered = source.filter(lambda event: event.coordinates.x > 50).filter(
+            lambda event: event.event_id == "1"
+        )
+
+        transformed = filtered.transform(to_orientation="STATIC_AWAY_HOME")
+
+        assert [event.event_id for event in transformed] == ["1"]
+        assert transformed[0].coordinates == Point(x=0, y=50)
+        assert transformed[0].next().event_id == "2"
+        assert transformed[0].next().coordinates == Point(x=100, y=-50)
+
+        restored = transformed.filter(lambda event: True).transform(
+            to_orientation="STATIC_HOME_AWAY"
+        )
+
+        assert [event.event_id for event in restored] == ["1"]
+        assert restored[0].coordinates == source[0].coordinates
+        assert restored[0].next().coordinates == source[1].coordinates
+        assert restored[0].next() is not source[1]
+
+    def test_transform_mapped_filtered_events_preserves_changes(self):
+        source = self._get_event_dataset()
+        mapped = source.filter(lambda event: event.event_id == "1").map(
+            lambda event: event.replace(coordinates=Point(x=70, y=20))
+        )
+
+        transformed = mapped.transform(to_orientation="STATIC_AWAY_HOME")
+
+        assert [event.event_id for event in transformed] == ["1"]
+        assert transformed[0].coordinates.x == pytest.approx(30)
+        assert transformed[0].coordinates.y == pytest.approx(-20)
+        assert transformed[0].next() is None
+        assert mapped[0].next() is None
+        assert mapped[0].coordinates == Point(x=70, y=20)
+        assert source[0].coordinates == Point(x=100, y=-50)
+
+    def test_transform_filtered_events_preserves_duplicate_ids(self):
+        source = self._get_event_dataset()
+        source[1].event_id = source[0].event_id
+        filtered = source.filter(lambda event: event is source[1])
+
+        transformed = filtered.transform(to_orientation="STATIC_AWAY_HOME")
+
+        assert len(transformed) == 1
+        assert transformed[0].coordinates == Point(x=100, y=-50)
+        assert transformed[0].prev().coordinates == Point(x=0, y=50)
+        assert transformed[0].prev() is not transformed[0]
+
+    @pytest.mark.parametrize("empty_selection", [False, True])
+    def test_transform_filtered_events_raises_for_excluded_missing_team(
+        self, empty_selection
+    ):
+        source = self._get_event_dataset()
+        source[1].team = None
+        source[1].ball_owning_team = None
+        original_coordinates = [event.coordinates for event in source]
+        filtered = source.filter(
+            lambda event: not empty_selection and event.event_id == "1"
+        ).filter(lambda event: True)
+
+        with pytest.raises(ValueError, match="action executing team"):
+            filtered.transform(to_orientation="ACTION_EXECUTING_TEAM")
+
+        assert [event.coordinates for event in source] == original_coordinates
+        assert source[0].next() is source[1]
+        assert source[1].prev() is source[0]
+        assert all(event.dataset is source for event in source)
+        assert source.metadata.orientation == Orientation.STATIC_HOME_AWAY
+
+    def test_transform_empty_filtered_events(self):
+        source = self._get_event_dataset()
+
+        transformed = source.filter(lambda event: False).transform(
+            to_orientation="STATIC_AWAY_HOME"
+        )
+
+        assert list(transformed) == []
+        assert transformed.metadata.orientation == Orientation.STATIC_AWAY_HOME
+        assert source[0].next() is source[1]
+        assert source.metadata.orientation == Orientation.STATIC_HOME_AWAY
 
     def test_transform_to_coordinate_system(self, base_dir):
         dataset = tracab.load(

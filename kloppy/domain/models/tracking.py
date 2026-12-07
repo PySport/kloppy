@@ -2,11 +2,12 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from kloppy.domain.models.common import DatasetType
+from kloppy.exceptions import OrientationError
 from kloppy.utils import (
     docstring_inherit_attributes,
 )
 
-from .common import DataRecord, Dataset, Player
+from .common import AttackingDirection, DataRecord, Dataset, Orientation, Player
 from .pitch import Point, Point3D
 
 
@@ -41,6 +42,24 @@ class Frame(DataRecord):
     @property
     def record_id(self) -> int:
         return self.frame_id
+
+    @property
+    def attacking_direction(self) -> AttackingDirection:
+        if (
+            self.dataset
+            and self.dataset.metadata
+            and self.dataset.metadata.orientation
+            == Orientation.ACTION_EXECUTING_TEAM
+        ):
+            # These orientations are equivalent for tracking data.
+            try:
+                return AttackingDirection.from_orientation(
+                    Orientation.BALL_OWNING_TEAM,
+                    ball_owning_team=self.ball_owning_team,
+                )
+            except OrientationError:
+                return AttackingDirection.NOT_SET
+        return super().attacking_direction
 
     @property
     def players_coordinates(self):

@@ -117,7 +117,7 @@ def parse_freeze_frame(
             if away_player:
                 return away_player
 
-        if player_data.get("actor"):
+        if player_data.get("actor") and event.player is not None:
             return event.player
         elif player_data.get("keeper"):
             # We can later identify the goalkeeper by their position
@@ -152,7 +152,8 @@ def parse_freeze_frame(
             )
         )
 
-    if event.player not in players_data:
+    # Some events (e.g., 'Referee Ball-Drop') have no player
+    if event.player is not None and event.player not in players_data:
         players_data[event.player] = PlayerData(coordinates=event.coordinates)
 
     FREEZE_FRAME_FPS = 25

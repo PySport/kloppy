@@ -32,6 +32,7 @@ from kloppy.domain import (
     SetPieceQualifier,
     SetPieceType,
     ShotResult,
+    TakeOnResult,
     Team,
 )
 from kloppy.utils import performance_logging
@@ -415,6 +416,41 @@ def _parse_interception(raw_event: dict, next_event: dict) -> dict:
     }
 
 
+def _is_take_on(raw_event: dict) -> bool:
+    """Check whether a duel is a take-on.
+
+    Wyscout v2 tags a ground attacking duel with "Take on left" (503) or
+    "Take on right" (504) when the player tries to dribble past an opponent.
+    The paired ground defending duel carries the same tags, but stays a duel.
+    Duels that are tagged as an interception are handled by the interception
+    logic instead.
+    """
+    return (
+        raw_event["subEventId"] == wyscout_events.DUEL.GROUND_ATTACKING
+        and (
+            _has_tag(raw_event, wyscout_tags.TAKE_ON_LEFT)
+            or _has_tag(raw_event, wyscout_tags.TAKE_ON_RIGHT)
+        )
+        and not _has_tag(raw_event, wyscout_tags.INTERCEPTION)
+    )
+
+
+def _parse_take_on(raw_event: dict) -> dict:
+    qualifiers = _generic_qualifiers(raw_event)
+
+    result = None
+    if _has_tag(raw_event, wyscout_tags.ACCURATE):
+        result = TakeOnResult.COMPLETE
+    elif _has_tag(raw_event, wyscout_tags.NOT_ACCURATE):
+        result = TakeOnResult.INCOMPLETE
+    elif _has_tag(raw_event, wyscout_tags.WON):
+        result = TakeOnResult.COMPLETE
+    elif _has_tag(raw_event, wyscout_tags.LOST):
+        result = TakeOnResult.INCOMPLETE
+
+    return {"result": result, "qualifiers": qualifiers}
+
+
 def _parse_duel(raw_event: dict) -> dict:
     qualifiers = _generic_qualifiers(raw_event)
     duel_qualifiers = []
@@ -647,11 +683,17 @@ class WyscoutDeserializerV2(EventDataDeserializer[WyscoutInputs]):
                         )
                         new_events.append(recovery_event)
                 elif raw_event["eventId"] == wyscout_events.DUEL.EVENT:
-                    duel_event_args = _parse_duel(raw_event)
-                    duel_event = self.event_factory.build_duel(
-                        **duel_event_args, **generic_event_args
-                    )
-                    new_events.append(duel_event)
+                    if _is_take_on(raw_event):
+                        take_on_event = self.event_factory.build_take_on(
+                            **_parse_take_on(raw_event), **generic_event_args
+                        )
+                        new_events.append(take_on_event)
+                    else:
+                        duel_event_args = _parse_duel(raw_event)
+                        duel_event = self.event_factory.build_duel(
+                            **duel_event_args, **generic_event_args
+                        )
+                        new_events.append(duel_event)
                 elif raw_event["eventId"] not in [
                     wyscout_events.SAVE.EVENT,
                     wyscout_events.OFFSIDE.EVENT,

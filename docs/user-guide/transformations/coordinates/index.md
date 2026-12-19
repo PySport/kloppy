@@ -36,7 +36,7 @@ The following orientation modes are supported:
 | `away-home`             | The away team plays from left to right in the first period. The home team plays from left to right in the second period.                        |
 | `static-home-away`      | The home team plays from left to right in both periods.                                                                                         |
 | `static-away-home`      | The away team plays from left to right in both periods.                                                                                         |
-| `action-executing-team` | The team that executes the action plays from left to right. Used in event stream data only. Equivalent to "ball-owning-team" for tracking data. |
+| `action-executing-team` | The team that executes the action plays from left to right. Used in event stream data only. Deprecated for tracking data (use `ball-owning-team` instead). |
 | `ball-owning-team`      | The team that is currently in possession of the ball plays from left to right.                                                                  |
 
 #### When to use each orientation

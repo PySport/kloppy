@@ -1,12 +1,14 @@
 from dataclasses import dataclass, field
 from typing import Any, Optional
+import warnings
 
 from kloppy.domain.models.common import DatasetType
+from kloppy.exceptions import OrientationError
 from kloppy.utils import (
     docstring_inherit_attributes,
 )
 
-from .common import DataRecord, Dataset, Player
+from .common import AttackingDirection, DataRecord, Dataset, Orientation, Player
 from .pitch import Point, Point3D
 
 
@@ -43,6 +45,24 @@ class Frame(DataRecord):
         return self.frame_id
 
     @property
+    def attacking_direction(self) -> AttackingDirection:
+        if (
+            self.dataset
+            and self.dataset.metadata
+            and self.dataset.metadata.orientation
+            == Orientation.ACTION_EXECUTING_TEAM
+        ):
+            # Deprecated: equivalent to BALL_OWNING_TEAM for tracking data.
+            try:
+                return AttackingDirection.from_orientation(
+                    Orientation.BALL_OWNING_TEAM,
+                    ball_owning_team=self.ball_owning_team,
+                )
+            except OrientationError:
+                return AttackingDirection.NOT_SET
+        return super().attacking_direction
+
+    @property
     def players_coordinates(self):
         return {
             player: player_data.coordinates
@@ -70,6 +90,20 @@ class TrackingDataset(Dataset[Frame]):
     """
 
     dataset_type: DatasetType = DatasetType.TRACKING
+
+    def __post_init__(self):
+        if (
+            self.metadata
+            and self.metadata.orientation == Orientation.ACTION_EXECUTING_TEAM
+        ):
+            warnings.warn(
+                "Orientation.ACTION_EXECUTING_TEAM is deprecated for tracking "
+                "data and will be removed in a future version. Use "
+                "Orientation.BALL_OWNING_TEAM instead.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+        super().__post_init__()
 
     @property
     def frames(self):

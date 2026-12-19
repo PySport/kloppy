@@ -10,6 +10,8 @@ from kloppy.domain import (
     AttackingDirection,
     DatasetFlag,
     Dimension,
+    EventDataset,
+    GenericEvent,
     Ground,
     Metadata,
     MetricaCoordinateSystem,
@@ -24,6 +26,7 @@ from kloppy.domain import (
     Team,
     TrackingDataset,
 )
+from kloppy.domain.services.event_factory import create_event
 from kloppy.domain.services.frame_factory import create_frame
 
 
@@ -102,6 +105,55 @@ class TestHelpers:
             ],
         )
         return tracking_data
+
+    @pytest.mark.parametrize(
+        "orientation",
+        [Orientation.BALL_OWNING_TEAM, Orientation.ACTION_EXECUTING_TEAM],
+    )
+    @pytest.mark.parametrize(
+        "team_index,expected",
+        [
+            (0, AttackingDirection.LTR),
+            (1, AttackingDirection.RTL),
+            (None, AttackingDirection.NOT_SET),
+        ],
+    )
+    def test_tracking_attacking_direction_uses_possession(
+        self, orientation, team_index, expected
+    ):
+        dataset = self._get_tracking_dataset()
+        dataset.metadata.orientation = orientation
+        frame = dataset[0]
+        frame.ball_owning_team = (
+            dataset.metadata.teams[team_index]
+            if team_index is not None
+            else None
+        )
+
+        assert frame.attacking_direction == expected
+
+    def test_event_attacking_direction_uses_executing_team(self):
+        tracking = self._get_tracking_dataset()
+        tracking.metadata.orientation = Orientation.ACTION_EXECUTING_TEAM
+        home_team, away_team = tracking.metadata.teams
+        event = create_event(
+            GenericEvent,
+            event_id="tackle",
+            event_name="tackle",
+            period=tracking[0].period,
+            timestamp=tracking[0].timestamp,
+            team=home_team,
+            ball_owning_team=away_team,
+            ball_state=None,
+            player=None,
+            coordinates=Point(10, 20),
+            raw_event={},
+            result=None,
+            qualifiers=[],
+        )
+        EventDataset(metadata=tracking.metadata, records=[event])
+
+        assert event.attacking_direction == AttackingDirection.LTR
 
     def test_transform(self):
         tracking_data = self._get_tracking_dataset()

@@ -178,6 +178,13 @@ class DatasetTransformer:
         return flip
 
     def transform_frame(self, frame: Frame) -> Frame:
+        needs_flip = self._needs_orientation_change and self.__needs_flip(
+            period=frame.period,
+            ball_owning_team=frame.ball_owning_team,
+        )
+        return self.__transform_frame(frame, flip=needs_flip)
+
+    def __transform_frame(self, frame: Frame, flip: bool) -> Frame:
         # Change coordinate system
         if self._needs_coordinate_system_change:
             frame = self.__change_frame_coordinate_system(frame)
@@ -187,12 +194,8 @@ class DatasetTransformer:
             frame = self.__change_frame_dimensions(frame)
 
         # Flip frame based on orientation
-        if self._needs_orientation_change:
-            if self.__needs_flip(
-                period=frame.period,
-                ball_owning_team=frame.ball_owning_team,
-            ):
-                frame = self.__flip_frame(frame)
+        if flip:
+            frame = self.__flip_frame(frame)
 
         return frame
 
@@ -321,16 +324,21 @@ class DatasetTransformer:
             event = self.__change_event_dimensions(event)
 
         # Flip event based on orientation
-        if self._needs_orientation_change:
-            if self.__needs_flip(
-                period=event.period,
-                ball_owning_team=event.ball_owning_team,
-                action_executing_team=event.team,
-            ):
-                event = self.__flip_event(event)
+        needs_flip = self._needs_orientation_change and self.__needs_flip(
+            period=event.period,
+            ball_owning_team=event.ball_owning_team,
+            action_executing_team=event.team,
+        )
+        if needs_flip:
+            event = self.__flip_event(event)
 
         if event.freeze_frame:
-            event.freeze_frame = self.transform_frame(event.freeze_frame)
+            event = replace(
+                event,
+                freeze_frame=self.__transform_frame(
+                    event.freeze_frame, flip=needs_flip
+                ),
+            )
 
         return event
 

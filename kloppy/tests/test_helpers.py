@@ -415,6 +415,174 @@ class TestHelpers:
         assert coordinates.x == 1 - coordinates_transformed.x
         assert coordinates.y == 1 - coordinates_transformed.y
 
+    def test_transform_defensive_event_freeze_frame(
+        self, base_dir, with_visualization: bool
+    ):
+        """Make sure freeze frames of defensive events (where team != ball_owning_team)
+        flip consistently with their parent event and do not mutate the original."""
+        dataset = statsbomb.load(
+            lineup_data=base_dir / "files/statsbomb_3788741_lineup.json",
+            event_data=base_dir / "files/statsbomb_3788741_event.json",
+            three_sixty_data=base_dir / "files/statsbomb_3788741_360.json",
+        )
+        home_team, away_team = dataset.metadata.teams
+
+        # Away pressure while home is in possession
+        pressure_event = dataset.get_event_by_id(
+            "143e4e12-d6bc-451f-8ba8-9b63bf5c3b71"
+        )
+        assert pressure_event.team == away_team
+        assert pressure_event.ball_owning_team == home_team
+        assert pressure_event.freeze_frame is not None
+        orig_ball = pressure_event.freeze_frame.ball_coordinates
+        orig_players = dict(pressure_event.freeze_frame.players_coordinates)
+
+        # Home interception while away is in possession
+        interception_event = dataset.get_event_by_id(
+            "441bd112-a75f-42cc-a37d-34b61e6ce123"
+        )
+        assert interception_event.team == home_team
+        assert interception_event.ball_owning_team == away_team
+        assert interception_event.freeze_frame is not None
+        orig_interception_ball = (
+            interception_event.freeze_frame.ball_coordinates
+        )
+
+        # Transform to STATIC_HOME_AWAY:
+        # - away pressure should flip (both event and freeze frame)
+        # - home interception should NOT flip (both event and freeze frame)
+        static_home_ds = dataset.transform(
+            to_orientation=Orientation.STATIC_HOME_AWAY
+        )
+        t_pressure = static_home_ds.get_event_by_id(pressure_event.event_id)
+        assert t_pressure.coordinates.x == pytest.approx(
+            1 - pressure_event.coordinates.x
+        )
+        assert t_pressure.freeze_frame.ball_coordinates.x == pytest.approx(
+            1 - orig_ball.x
+        )
+        assert t_pressure.freeze_frame.ball_coordinates.y == pytest.approx(
+            1 - orig_ball.y
+        )
+        for player, coords in orig_players.items():
+            t_coords = t_pressure.freeze_frame.players_coordinates[player]
+            assert t_coords.x == pytest.approx(1 - coords.x)
+            assert t_coords.y == pytest.approx(1 - coords.y)
+
+        t_interception = static_home_ds.get_event_by_id(
+            interception_event.event_id
+        )
+        assert (
+            t_interception.freeze_frame.ball_coordinates
+            == orig_interception_ball
+        )
+
+        # Original event freeze frames must not be mutated
+        assert pressure_event.freeze_frame.ball_coordinates == orig_ball
+        assert (
+            interception_event.freeze_frame.ball_coordinates
+            == orig_interception_ball
+        )
+
+        # Transform to BALL_OWNING_TEAM:
+        # Both defensive events have team != ball_owning_team, so both event
+        # and freeze frame must flip
+        ball_owning_ds = dataset.transform(
+            to_orientation=Orientation.BALL_OWNING_TEAM
+        )
+        bo_pressure = ball_owning_ds.get_event_by_id(pressure_event.event_id)
+        assert bo_pressure.freeze_frame.ball_coordinates.x == pytest.approx(
+            1 - orig_ball.x
+        )
+        assert bo_pressure.freeze_frame.ball_coordinates.y == pytest.approx(
+            1 - orig_ball.y
+        )
+        bo_interception = ball_owning_ds.get_event_by_id(
+            interception_event.event_id
+        )
+        assert bo_interception.freeze_frame.ball_coordinates.x == pytest.approx(
+            1 - orig_interception_ball.x
+        )
+        assert bo_interception.freeze_frame.ball_coordinates.y == pytest.approx(
+            1 - orig_interception_ball.y
+        )
+
+        if with_visualization:
+            import matplotlib.pyplot as plt
+            from mplsoccer import Pitch
+
+            pitch = Pitch(
+                pitch_type="metricasports",
+                pitch_length=105,
+                pitch_width=68,
+                pitch_color="white",
+                line_color="#c7d5cc",
+            )
+            fig, axes = pitch.draw(nrows=2, ncols=3, figsize=(18, 9))
+
+            def get_color(player):
+                return "#b94b75" if player.team == home_team else "#7f63b8"
+
+            rows = [
+                (
+                    f"Pressure ({away_team.name}, poss: {home_team.name})",
+                    [
+                        ("ACTION_EXECUTING_TEAM", pressure_event),
+                        ("STATIC_HOME_AWAY", t_pressure),
+                        ("BALL_OWNING_TEAM", bo_pressure),
+                    ],
+                ),
+                (
+                    f"Interception ({home_team.name}, poss: {away_team.name})",
+                    [
+                        ("ACTION_EXECUTING_TEAM", interception_event),
+                        ("STATIC_HOME_AWAY", t_interception),
+                        ("BALL_OWNING_TEAM", bo_interception),
+                    ],
+                ),
+            ]
+
+            for row_idx, (row_label, panels) in enumerate(rows):
+                for col_idx, (orientation_label, event) in enumerate(panels):
+                    ax = axes[row_idx, col_idx]
+                    x, y, color = zip(
+                        *[
+                            (coords.x, coords.y, get_color(player))
+                            for player, coords in event.freeze_frame.players_coordinates.items()
+                        ]
+                    )
+                    pitch.scatter(x, y, color=color, s=100, ax=ax)
+                    pitch.scatter(
+                        event.coordinates.x,
+                        event.coordinates.y,
+                        facecolors="none",
+                        edgecolors="#cb5a4c",
+                        linewidths=2.5,
+                        s=350,
+                        ax=ax,
+                        zorder=1.1,
+                    )
+                    pitch.scatter(
+                        event.freeze_frame.ball_coordinates.x,
+                        event.freeze_frame.ball_coordinates.y,
+                        marker="football",
+                        s=150,
+                        ax=ax,
+                        zorder=1.2,
+                    )
+                    ax.set_title(
+                        f"{row_label}\n{orientation_label} (home: {event.attacking_direction.value})",
+                        fontsize=10,
+                    )
+
+            fig.tight_layout()
+            fig.savefig(
+                base_dir
+                / "outputs"
+                / "test_transform_defensive_event_freeze_frame.png"
+            )
+            plt.close(fig)
+
     def test_to_pandas(self):
         tracking_data = self._get_tracking_dataset()
 

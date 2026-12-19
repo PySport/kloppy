@@ -16,6 +16,7 @@ from kloppy.domain import (
     DuelType,
     EventDataset,
     FormationType,
+    Ground,
     InterceptionResult,
     Orientation,
     PassResult,
@@ -117,6 +118,18 @@ class TestImpectMetadata:
     def test_orientation(self, dataset):
         """It should set the action-executing-team orientation"""
         assert dataset.metadata.orientation == Orientation.ACTION_EXECUTING_TEAM
+
+    def test_transform_orientation(self, dataset):
+        """It should flip away team events, also when some events have no team"""
+        assert any(event.team is None for event in dataset.events)
+        transformed = dataset.transform(
+            to_orientation=Orientation.STATIC_HOME_AWAY
+        )
+        event = dataset.get_event_by_id("41")
+        assert event.team.ground == Ground.AWAY
+        assert transformed.get_event_by_id("41").coordinates == Point(
+            x=-event.coordinates.x, y=-event.coordinates.y
+        )
 
     def test_framerate(self, dataset):
         """It should set the frame rate to None"""

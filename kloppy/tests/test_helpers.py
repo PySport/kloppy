@@ -25,6 +25,7 @@ from kloppy.domain import (
     TrackingDataset,
 )
 from kloppy.domain.services.frame_factory import create_frame
+from kloppy.exceptions import OrientationError
 
 
 class TestHelpers:
@@ -232,11 +233,14 @@ class TestHelpers:
         )
 
         # Transform to ACTION_EXECUTING_TEAM orientation
-        # this should be identical to BALL_OWNING_TEAM for tracking data
-        transform4 = transform3.transform(
-            to_orientation=Orientation.ACTION_EXECUTING_TEAM,
-            to_pitch_dimensions=to_pitch_dimensions,
-        )
+        # deprecated for tracking data; still behaves like BALL_OWNING_TEAM
+        with pytest.warns(
+            DeprecationWarning, match="Orientation.ACTION_EXECUTING_TEAM"
+        ):
+            transform4 = transform3.transform(
+                to_orientation=Orientation.ACTION_EXECUTING_TEAM,
+                to_pitch_dimensions=to_pitch_dimensions,
+            )
         assert (
             transform4.metadata.orientation == Orientation.ACTION_EXECUTING_TEAM
         )
@@ -254,6 +258,90 @@ class TestHelpers:
         for frame1, frame2 in zip(original.frames, transform5.frames):
             assert frame1.ball_coordinates == frame2.ball_coordinates
             assert frame1.attacking_direction == frame2.attacking_direction
+
+    def test_tracking_action_executing_team_deprecated(self):
+        tracking_data = self._get_tracking_dataset()
+        home_team, away_team = tracking_data.metadata.teams
+
+        # Constructing a TrackingDataset with ACTION_EXECUTING_TEAM warns,
+        # and Frame.attacking_direction still resolves via ball_owning_team
+        deprecated_metadata = Metadata(
+            flags=tracking_data.metadata.flags,
+            pitch_dimensions=tracking_data.metadata.pitch_dimensions,
+            orientation=Orientation.ACTION_EXECUTING_TEAM,
+            frame_rate=tracking_data.metadata.frame_rate,
+            periods=tracking_data.metadata.periods,
+            teams=tracking_data.metadata.teams,
+            score=None,
+            provider=None,
+            coordinate_system=None,
+        )
+        frames = [
+            create_frame(
+                frame_id=1,
+                timestamp=0.1,
+                ball_owning_team=home_team,
+                ball_state=None,
+                period=tracking_data.metadata.periods[0],
+                players_data={},
+                other_data=None,
+                ball_coordinates=Point3D(x=100, y=-50, z=0),
+            ),
+            create_frame(
+                frame_id=2,
+                timestamp=0.2,
+                ball_owning_team=away_team,
+                ball_state=None,
+                period=tracking_data.metadata.periods[1],
+                players_data={},
+                other_data=None,
+                ball_coordinates=Point3D(x=0, y=50, z=1),
+            ),
+            create_frame(
+                frame_id=3,
+                timestamp=0.3,
+                ball_owning_team=None,
+                ball_state=None,
+                period=tracking_data.metadata.periods[1],
+                players_data={},
+                other_data=None,
+                ball_coordinates=Point3D(x=50, y=0, z=0),
+            ),
+        ]
+        with pytest.warns(
+            DeprecationWarning, match="Orientation.ACTION_EXECUTING_TEAM"
+        ):
+            deprecated_dataset = TrackingDataset(
+                metadata=deprecated_metadata, records=frames
+            )
+
+        assert (
+            deprecated_dataset.frames[0].attacking_direction
+            == AttackingDirection.LTR
+        )
+        assert (
+            deprecated_dataset.frames[1].attacking_direction
+            == AttackingDirection.RTL
+        )
+        assert (
+            deprecated_dataset.frames[2].attacking_direction
+            == AttackingDirection.NOT_SET
+        )
+
+        # Transforming tracking data without BALL_OWNING_TEAM flag fails
+        tracking_data.metadata.flags = ~DatasetFlag.BALL_OWNING_TEAM
+        with pytest.raises(ValueError, match="ball owning team"):
+            tracking_data.transform(
+                to_orientation=Orientation.ACTION_EXECUTING_TEAM
+            )
+
+        # AttackingDirection.from_orientation raises OrientationError when
+        # action_executing_team is missing
+        with pytest.raises(OrientationError):
+            AttackingDirection.from_orientation(
+                Orientation.ACTION_EXECUTING_TEAM,
+                action_executing_team=None,
+            )
 
     def test_transform_to_coordinate_system(self, base_dir):
         dataset = tracab.load(

@@ -370,8 +370,8 @@ class Orientation(Enum):
         BALL_OWNING_TEAM: The team that is currently in possession of the ball
             plays from left to right.
         ACTION_EXECUTING_TEAM: The team that executes the action
-            plays from left to right. Used in event stream data only. Equivalent
-            to "BALL_OWNING_TEAM" for tracking data.
+            plays from left to right. Used in event stream data only.
+            Deprecated for tracking data (use "BALL_OWNING_TEAM" instead).
         HOME_AWAY: The home team plays from left to right in the first period.
             The away team plays from left to right in the second period.
         AWAY_HOME: The away team plays from left to right in the first period.
@@ -497,7 +497,7 @@ class AttackingDirection(Enum):
             return AttackingDirection.NOT_SET
         if orientation == Orientation.ACTION_EXECUTING_TEAM:
             if action_executing_team is None:
-                raise ValueError(
+                raise OrientationError(
                     "You must provide the action executing team to determine the attacking direction"
                 )
             if action_executing_team.ground == Ground.HOME:

@@ -383,10 +383,13 @@ class DatasetTransformer:
 
         if to_orientation is None:
             to_orientation = dataset.metadata.orientation
-        elif to_orientation == Orientation.BALL_OWNING_TEAM:
+        elif to_orientation == Orientation.BALL_OWNING_TEAM or (
+            to_orientation == Orientation.ACTION_EXECUTING_TEAM
+            and isinstance(dataset, TrackingDataset)
+        ):
             if not dataset.metadata.flags & DatasetFlag.BALL_OWNING_TEAM:
                 raise ValueError(
-                    "Cannot transform to BALL_OWNING_TEAM orientation when "
+                    f"Cannot transform to {to_orientation.name} orientation when "
                     "dataset doesn't contain ball owning team data"
                 )
 

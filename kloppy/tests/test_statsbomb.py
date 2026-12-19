@@ -577,6 +577,33 @@ class TestStatsBombEvent:
                 assert player.team in [home_team, away_team]
                 assert player.name is None
 
+    def test_freeze_frame_event_without_player(self):
+        """It should deserialize a 360 freeze frame of an event without a player.
+
+        In the open data, some 'Referee Ball-Drop' events have no player but
+        do have a 360 freeze frame (e.g., match 3795506).
+        """
+        dataset = statsbomb.load(
+            event_data=f"{API_URL}/events/3795506.json",
+            lineup_data=f"{API_URL}/lineups/3795506.json",
+            three_sixty_data=f"{API_URL}/three-sixty/3795506.json",
+            coordinates="statsbomb",
+        )
+
+        event = dataset.get_event_by_id("f74b3be7-af5f-4b13-889b-07c2ad12b446")
+        assert event.player is None
+        assert event.freeze_frame is not None
+        assert None not in event.freeze_frame.players_data
+        # All players (except the goalkeepers) should be anonymous
+        for player in event.freeze_frame.players_coordinates.keys():
+            if (
+                player.starting_position
+                and player.starting_position.position_group
+                is PositionType.Goalkeeper
+            ):
+                continue
+            assert player.name is None
+
     def test_correct_normalized_deserialization(self):
         """Test if the normalized deserialization is correct"""
         dataset = statsbomb.load(

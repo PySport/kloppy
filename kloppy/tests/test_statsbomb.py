@@ -577,45 +577,32 @@ class TestStatsBombEvent:
                 assert player.team in [home_team, away_team]
                 assert player.name is None
 
-    def test_freeze_frame_event_without_player(self, base_dir: Path):
+    def test_freeze_frame_event_without_player(self):
         """It should deserialize a 360 freeze frame of an event without a player.
 
         In the open data, some 'Referee Ball-Drop' events have no player but
         do have a 360 freeze frame (e.g., match 3795506).
         """
-        with open(base_dir / "files" / "statsbomb_3788741_event.json") as f:
-            events = json.load(f)
-        with open(base_dir / "files" / "statsbomb_3788741_360.json") as f:
-            frames_360 = json.load(f)
-        event_ids_360 = {frame["event_uuid"] for frame in frames_360}
-        raw_event = next(
-            e
-            for e in events
-            if e["id"] in event_ids_360 and e["type"]["name"] == "Ball Recovery"
-        )
-        raw_event["type"] = {"id": 37, "name": "Referee Ball-Drop"}
-        for key in ("player", "position", "ball_recovery"):
-            raw_event.pop(key, None)
-
         dataset = statsbomb.load(
-            event_data=BytesIO(json.dumps(events).encode()),
-            lineup_data=base_dir / "files" / "statsbomb_3788741_lineup.json",
-            three_sixty_data=base_dir / "files" / "statsbomb_3788741_360.json",
+            event_data=f"{API_URL}/events/3795506.json",
+            lineup_data=f"{API_URL}/lineups/3795506.json",
+            three_sixty_data=f"{API_URL}/three-sixty/3795506.json",
+            coordinates="statsbomb",
         )
 
-        event = dataset.get_event_by_id(raw_event["id"])
+        event = dataset.get_event_by_id("f74b3be7-af5f-4b13-889b-07c2ad12b446")
         assert event.player is None
         assert event.freeze_frame is not None
         assert None not in event.freeze_frame.players_data
-        # The actor is kept as an anonymous player
-        frame_360 = next(
-            frame
-            for frame in frames_360
-            if frame["event_uuid"] == raw_event["id"]
-        )
-        assert len(event.freeze_frame.players_data) == len(
-            frame_360["freeze_frame"]
-        )
+        # All players (except the goalkeepers) should be anonymous
+        for player in event.freeze_frame.players_coordinates.keys():
+            if (
+                player.starting_position
+                and player.starting_position.position_group
+                is PositionType.Goalkeeper
+            ):
+                continue
+            assert player.name is None
 
     def test_correct_normalized_deserialization(self):
         """Test if the normalized deserialization is correct"""

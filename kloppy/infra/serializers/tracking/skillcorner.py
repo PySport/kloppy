@@ -168,7 +168,14 @@ class SkillCornerDeserializer(TrackingDataDeserializer[SkillCornerInputs]):
             if player is None:
                 continue
 
-            players_data[player] = PlayerData(coordinates=Point(x, y))
+            other_data = {}
+            if "is_detected" in frame_record:
+                other_data["is_detected"] = frame_record["is_detected"]
+
+            players_data[player] = PlayerData(
+                coordinates=Point(x, y),
+                other_data=other_data,
+            )
 
         frame = create_frame(
             frame_id=frame_id,
@@ -226,8 +233,12 @@ class SkillCornerDeserializer(TrackingDataDeserializer[SkillCornerInputs]):
             player = all_players_mapping[str(raw_player_data["player_id"])]
             player_coordinates = cls._raw_coordinates_to_point(raw_player_data)
             if player_coordinates:
+                other_data = {}
+                if "is_detected" in raw_player_data:
+                    other_data["is_detected"] = raw_player_data["is_detected"]
                 players_data[player] = PlayerData(
-                    coordinates=player_coordinates
+                    coordinates=player_coordinates,
+                    other_data=other_data,
                 )
 
         frame = create_frame(

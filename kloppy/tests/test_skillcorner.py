@@ -252,3 +252,32 @@ class TestSkillCornerTracking:
 
         assert dataset.records[-1].ball_state == BallState.ALIVE
         assert dataset.records[-2].ball_state == BallState.DEAD
+
+    def test_v3_preserves_player_is_detected(
+        self, raw_data_v3: Path, meta_data_v3: Path
+    ):
+        dataset = skillcorner.load(
+            meta_data=meta_data_v3,
+            raw_data=raw_data_v3,
+            coordinates="skillcorner",
+            include_empty_frames=True,
+            only_alive=False,
+        )
+
+        frame = dataset.records[10]
+        extrapolated_player = dataset.metadata.teams[0].get_player_by_id("133")
+        detected_player = dataset.metadata.teams[0].get_player_by_id("124")
+
+        assert (
+            frame.players_data[extrapolated_player].other_data["is_detected"]
+            is False
+        )
+        assert (
+            frame.players_data[detected_player].other_data["is_detected"]
+            is True
+        )
+
+        df = dataset.to_df()
+        row = df.loc[df["frame_id"] == 20].iloc[0]
+        assert bool(row["133_is_detected"]) is False
+        assert bool(row["124_is_detected"]) is True
